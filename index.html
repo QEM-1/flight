@@ -1,0 +1,1293 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QEM 航班物流追蹤系統</title>
+  <style>
+    /* ── Reset & Base ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-primary:    #04080f;
+      --bg-secondary:  #080e1a;
+      --bg-card:       #0b1220;
+      --bg-row:        #0d1525;
+      --bg-row-alt:    #0a1120;
+      --border:        #1a2a45;
+      --border-bright: #1e3a60;
+      --accent-yellow: #f5e642;
+      --accent-green:  #00ff88;
+      --accent-cyan:   #00d4ff;
+      --accent-orange: #ff8c00;
+      --accent-red:    #ff3b3b;
+      --text-primary:  #e8f4ff;
+      --text-dim:      #7a9bbf;
+      --text-muted:    #3a5a7a;
+      --font-mono:     'Courier New', 'Lucida Console', monospace;
+      --font-sans:     'Segoe UI', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Scanline overlay ── */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.08) 2px,
+        rgba(0,0,0,0.08) 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* ── Header ── */
+    .header {
+      background: linear-gradient(180deg, #060c18 0%, #04080f 100%);
+      border-bottom: 2px solid var(--accent-yellow);
+      padding: 0 1.5rem;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 4px 30px rgba(245,230,66,0.15);
+    }
+
+    .header-inner {
+      max-width: 1400px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 1rem;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-shrink: 0;
+    }
+
+    .logo-icon {
+      font-size: 1.6rem;
+      animation: pulse-glow 3s ease-in-out infinite;
+    }
+
+    @keyframes pulse-glow {
+      0%, 100% { filter: drop-shadow(0 0 4px var(--accent-yellow)); }
+      50%       { filter: drop-shadow(0 0 12px var(--accent-yellow)); }
+    }
+
+    .logo-text {
+      font-family: var(--font-mono);
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--accent-yellow);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      text-shadow: 0 0 10px rgba(245,230,66,0.6);
+      line-height: 1.2;
+    }
+
+    .logo-sub {
+      font-size: 0.65rem;
+      color: var(--text-dim);
+      letter-spacing: 0.2em;
+      display: block;
+    }
+
+    .header-status {
+      display: flex;
+      align-items: center;
+      gap: 1.5rem;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-dim);
+    }
+
+    .status-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      box-shadow: 0 0 8px var(--accent-green);
+      animation: blink 1.5s step-end infinite;
+      margin-right: 0.4rem;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.2; }
+    }
+
+    .clock {
+      color: var(--accent-cyan);
+      font-size: 0.85rem;
+      letter-spacing: 0.08em;
+    }
+
+    /* ── Main Layout ── */
+    .main {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem;
+    }
+
+    /* ── Section Title ── */
+    .section-title {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.25em;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .section-title::before {
+      content: '';
+      display: inline-block;
+      width: 3px;
+      height: 14px;
+      background: var(--accent-yellow);
+      box-shadow: 0 0 8px var(--accent-yellow);
+    }
+
+    /* ── Search Section ── */
+    .search-section {
+      margin-bottom: 2.5rem;
+    }
+
+    .search-box-wrap {
+      position: relative;
+      max-width: 680px;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 1.1rem;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 1.1rem;
+      color: var(--accent-yellow);
+      pointer-events: none;
+    }
+
+    .search-input {
+      width: 100%;
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-bright);
+      border-radius: 4px;
+      padding: 0.9rem 3.5rem 0.9rem 3rem;
+      font-family: var(--font-mono);
+      font-size: 0.95rem;
+      color: var(--text-primary);
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      letter-spacing: 0.03em;
+    }
+
+    .search-input::placeholder {
+      color: var(--text-muted);
+      font-size: 0.85rem;
+    }
+
+    .search-input:focus {
+      border-color: var(--accent-yellow);
+      box-shadow: 0 0 0 3px rgba(245,230,66,0.12), 0 0 20px rgba(245,230,66,0.1);
+    }
+
+    .search-clear {
+      position: absolute;
+      right: 1rem;
+      top: 50%;
+      transform: translateY(-50%);
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 1.1rem;
+      padding: 0.2rem;
+      display: none;
+      transition: color 0.2s;
+    }
+
+    .search-clear:hover { color: var(--accent-yellow); }
+    .search-clear.visible { display: block; }
+
+    /* ── Result Card ── */
+    .result-card {
+      display: none;
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-bright);
+      border-radius: 6px;
+      padding: 1.75rem 2rem;
+      margin-top: 1.5rem;
+      box-shadow: 0 8px 40px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .result-card.visible { display: block; }
+
+    .result-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent-yellow), transparent);
+    }
+
+    .result-card-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      margin-bottom: 1.5rem;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .result-product-name {
+      font-size: 1.05rem;
+      font-weight: 600;
+      color: var(--accent-yellow);
+      text-shadow: 0 0 12px rgba(245,230,66,0.4);
+      line-height: 1.4;
+      max-width: 65%;
+    }
+
+    .result-meta {
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .result-eta {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--accent-cyan);
+      letter-spacing: 0.06em;
+      margin-bottom: 0.3rem;
+    }
+
+    .result-eta-label {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    /* ── Progress Bar ── */
+    .progress-wrap {
+      position: relative;
+      padding: 1.5rem 0 0.5rem;
+    }
+
+    .progress-track {
+      position: relative;
+      height: 4px;
+      background: var(--border);
+      border-radius: 2px;
+      margin: 0 calc(10%);
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent-yellow), var(--accent-green));
+      border-radius: 2px;
+      transition: width 0.8s cubic-bezier(0.4,0,0.2,1);
+      box-shadow: 0 0 8px rgba(245,230,66,0.5);
+    }
+
+    /* Airplane on track */
+    .plane-icon {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 1.4rem;
+      filter: drop-shadow(0 0 6px var(--accent-yellow));
+      transition: left 0.8s cubic-bezier(0.4,0,0.2,1);
+      z-index: 5;
+      pointer-events: none;
+      line-height: 1;
+    }
+
+    .plane-icon.flying {
+      animation: plane-fly 2.5s ease-in-out infinite;
+    }
+
+    @keyframes plane-fly {
+      0%   { transform: translateY(-50%) translateX(0px); filter: drop-shadow(0 0 6px var(--accent-yellow)); }
+      25%  { transform: translateY(-60%) translateX(4px); filter: drop-shadow(0 0 12px var(--accent-yellow)); }
+      50%  { transform: translateY(-50%) translateX(8px); filter: drop-shadow(0 0 6px var(--accent-yellow)); }
+      75%  { transform: translateY(-40%) translateX(4px); filter: drop-shadow(0 0 12px var(--accent-yellow)); }
+      100% { transform: translateY(-50%) translateX(0px); filter: drop-shadow(0 0 6px var(--accent-yellow)); }
+    }
+
+    /* Progress nodes */
+    .progress-nodes {
+      display: flex;
+      justify-content: space-between;
+      position: relative;
+      margin: 0 calc(10%);
+    }
+
+    .progress-node {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      position: relative;
+      flex: 1;
+    }
+
+    .node-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      background: var(--bg-primary);
+      position: relative;
+      z-index: 2;
+      transition: all 0.4s ease;
+      margin-bottom: 0.6rem;
+    }
+
+    .progress-node.active .node-dot,
+    .progress-node.done .node-dot {
+      border-color: var(--accent-yellow);
+      background: var(--accent-yellow);
+      box-shadow: 0 0 12px rgba(245,230,66,0.6);
+    }
+
+    .progress-node.active .node-dot {
+      animation: node-pulse 1.8s ease-in-out infinite;
+    }
+
+    @keyframes node-pulse {
+      0%, 100% { box-shadow: 0 0 8px rgba(245,230,66,0.5); }
+      50%       { box-shadow: 0 0 20px rgba(245,230,66,0.9), 0 0 40px rgba(245,230,66,0.3); }
+    }
+
+    .node-label {
+      font-family: var(--font-mono);
+      font-size: 0.62rem;
+      text-align: center;
+      color: var(--text-muted);
+      letter-spacing: 0.05em;
+      line-height: 1.3;
+      transition: color 0.4s;
+    }
+
+    .node-label-en {
+      font-size: 0.55rem;
+      color: var(--text-muted);
+      opacity: 0.7;
+    }
+
+    .progress-node.active .node-label,
+    .progress-node.done .node-label {
+      color: var(--accent-yellow);
+    }
+
+    .progress-node.active .node-label-en,
+    .progress-node.done .node-label-en {
+      color: var(--accent-yellow);
+      opacity: 0.8;
+    }
+
+    /* ── No Result ── */
+    .no-result {
+      display: none;
+      background: var(--bg-card);
+      border: 1.5px solid var(--border);
+      border-radius: 6px;
+      padding: 1.5rem 2rem;
+      margin-top: 1.5rem;
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      color: var(--accent-red);
+      text-align: center;
+      letter-spacing: 0.05em;
+    }
+
+    .no-result.visible { display: block; }
+
+    /* ── Divider ── */
+    .divider {
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--border-bright), transparent);
+      margin: 2.5rem 0;
+    }
+
+    /* ── Stats Bar ── */
+    .stats-bar {
+      display: flex;
+      gap: 1.5rem;
+      margin-bottom: 1.5rem;
+      flex-wrap: wrap;
+    }
+
+    .stat-chip {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 0.45rem 0.9rem;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      letter-spacing: 0.05em;
+    }
+
+    .stat-chip .count {
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .stat-chip.yellow .count { color: var(--accent-yellow); }
+    .stat-chip.cyan   .count { color: var(--accent-cyan); }
+    .stat-chip.green  .count { color: var(--accent-green); }
+    .stat-chip.orange .count { color: var(--accent-orange); }
+
+    /* ── Filter Tabs ── */
+    .filter-tabs {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1.25rem;
+      flex-wrap: wrap;
+    }
+
+    .filter-tab {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 0.35rem 0.85rem;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      cursor: pointer;
+      transition: all 0.2s;
+      letter-spacing: 0.06em;
+    }
+
+    .filter-tab:hover {
+      border-color: var(--accent-yellow);
+      color: var(--accent-yellow);
+    }
+
+    .filter-tab.active {
+      background: rgba(245,230,66,0.1);
+      border-color: var(--accent-yellow);
+      color: var(--accent-yellow);
+      box-shadow: 0 0 10px rgba(245,230,66,0.1);
+    }
+
+    /* ── Table ── */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+
+    .flight-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+
+    .flight-table thead {
+      background: #060e1e;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .flight-table th {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      padding: 0.75rem 1rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border-bright);
+      white-space: nowrap;
+    }
+
+    .flight-table th:first-child { padding-left: 1.25rem; }
+
+    .flight-table td {
+      padding: 0.65rem 1rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+      line-height: 1.4;
+    }
+
+    .flight-table td:first-child { padding-left: 1.25rem; }
+
+    .flight-table tbody tr {
+      background: var(--bg-row);
+      transition: background 0.15s;
+    }
+
+    .flight-table tbody tr:nth-child(even) {
+      background: var(--bg-row-alt);
+    }
+
+    .flight-table tbody tr:hover {
+      background: #0f1e35;
+      cursor: pointer;
+    }
+
+    .flight-table tbody tr.hidden-row {
+      display: none;
+    }
+
+    /* Row number */
+    .row-num {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      width: 40px;
+    }
+
+    /* Product name cell */
+    .product-name-cell {
+      color: var(--text-primary);
+      font-size: 0.82rem;
+      max-width: 480px;
+    }
+
+    /* ETA cell */
+    .eta-cell {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--accent-cyan);
+      white-space: nowrap;
+    }
+
+    /* Status Tags */
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 3px;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+    }
+
+    .tag-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+    }
+
+    /* 飛行中 */
+    .tag-flying {
+      background: rgba(245,230,66,0.12);
+      border: 1px solid rgba(245,230,66,0.4);
+      color: var(--accent-yellow);
+    }
+    .tag-flying .tag-dot {
+      background: var(--accent-yellow);
+      box-shadow: 0 0 5px var(--accent-yellow);
+      animation: blink 1.2s step-end infinite;
+    }
+
+    /* 排隊理貨 */
+    .tag-processing {
+      background: rgba(0,212,255,0.1);
+      border: 1px solid rgba(0,212,255,0.35);
+      color: var(--accent-cyan);
+    }
+    .tag-processing .tag-dot {
+      background: var(--accent-cyan);
+      box-shadow: 0 0 5px var(--accent-cyan);
+    }
+
+    /* 上架準備中 */
+    .tag-ready {
+      background: rgba(0,255,136,0.1);
+      border: 1px solid rgba(0,255,136,0.35);
+      color: var(--accent-green);
+    }
+    .tag-ready .tag-dot {
+      background: var(--accent-green);
+      box-shadow: 0 0 5px var(--accent-green);
+    }
+
+    /* 候機中 */
+    .tag-boarding {
+      background: rgba(255,140,0,0.1);
+      border: 1px solid rgba(255,140,0,0.35);
+      color: var(--accent-orange);
+    }
+    .tag-boarding .tag-dot {
+      background: var(--accent-orange);
+      box-shadow: 0 0 5px var(--accent-orange);
+    }
+
+    /* 抵達 */
+    .tag-arrived {
+      background: rgba(0,255,136,0.15);
+      border: 1px solid rgba(0,255,136,0.5);
+      color: #00ffaa;
+    }
+    .tag-arrived .tag-dot {
+      background: #00ffaa;
+      box-shadow: 0 0 5px #00ffaa;
+    }
+
+    /* 未知 */
+    .tag-unknown {
+      background: rgba(100,100,120,0.15);
+      border: 1px solid rgba(100,100,120,0.3);
+      color: var(--text-dim);
+    }
+    .tag-unknown .tag-dot { background: var(--text-dim); }
+
+    /* ── Loading ── */
+    .loading-overlay {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 4rem 2rem;
+      gap: 1rem;
+    }
+
+    .loading-plane {
+      font-size: 2.5rem;
+      animation: loading-fly 1.5s ease-in-out infinite;
+    }
+
+    @keyframes loading-fly {
+      0%   { transform: translateX(-30px) translateY(0); opacity: 0.4; }
+      50%  { transform: translateX(0px) translateY(-10px); opacity: 1; }
+      100% { transform: translateX(30px) translateY(0); opacity: 0.4; }
+    }
+
+    .loading-text {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--text-dim);
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+    }
+
+    /* ── Error ── */
+    .error-box {
+      background: rgba(255,59,59,0.08);
+      border: 1px solid rgba(255,59,59,0.3);
+      border-radius: 6px;
+      padding: 1.5rem;
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      color: var(--accent-red);
+    }
+
+    /* ── Footer ── */
+    .footer {
+      border-top: 1px solid var(--border);
+      padding: 1.25rem 1.5rem;
+      margin-top: 3rem;
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      letter-spacing: 0.1em;
+    }
+
+    .footer span { color: var(--text-dim); }
+
+    /* ── Responsive ── */
+    @media (max-width: 768px) {
+      .header-inner { height: 56px; }
+      .logo-text { font-size: 0.9rem; }
+      .header-status { display: none; }
+      .main { padding: 1.25rem 1rem; }
+      .result-card { padding: 1.25rem 1rem; }
+      .result-product-name { max-width: 100%; font-size: 0.9rem; }
+      .result-meta { text-align: left; }
+      .result-card-header { flex-direction: column; }
+      .progress-nodes { margin: 0 2%; }
+      .progress-track { margin: 0 2%; }
+      .node-label { font-size: 0.55rem; }
+      .node-label-en { display: none; }
+      .stats-bar { gap: 0.75rem; }
+      .stat-chip { padding: 0.35rem 0.65rem; font-size: 0.68rem; }
+      .flight-table th,
+      .flight-table td { padding: 0.55rem 0.65rem; }
+      .flight-table th:first-child,
+      .flight-table td:first-child { padding-left: 0.75rem; }
+      .product-name-cell { font-size: 0.78rem; max-width: 220px; }
+      .row-num { display: none; }
+    }
+
+    @media (max-width: 480px) {
+      .node-dot { width: 14px; height: 14px; }
+      .plane-icon { font-size: 1.1rem; }
+      .progress-wrap { padding: 1rem 0 0.5rem; }
+    }
+
+    /* ── Ticker tape ── */
+    .ticker-wrap {
+      background: #060c18;
+      border-bottom: 1px solid var(--border);
+      overflow: hidden;
+      height: 28px;
+      display: flex;
+      align-items: center;
+    }
+
+    .ticker-label {
+      background: var(--accent-yellow);
+      color: #000;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      padding: 0 0.75rem;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    .ticker-track {
+      overflow: hidden;
+      flex: 1;
+    }
+
+    .ticker-content {
+      display: inline-block;
+      white-space: nowrap;
+      animation: ticker-scroll 60s linear infinite;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: var(--text-dim);
+      letter-spacing: 0.05em;
+      padding-left: 2rem;
+    }
+
+    @keyframes ticker-scroll {
+      0%   { transform: translateX(0); }
+      100% { transform: translateX(-50%); }
+    }
+
+    /* ── Highlight search match ── */
+    mark {
+      background: rgba(245,230,66,0.25);
+      color: var(--accent-yellow);
+      border-radius: 2px;
+      padding: 0 2px;
+    }
+
+    /* ── Pagination ── */
+    .pagination {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.75rem 1rem;
+      border-top: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--text-dim);
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .page-btns {
+      display: flex;
+      gap: 0.4rem;
+    }
+
+    .page-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      padding: 0.3rem 0.65rem;
+      border-radius: 3px;
+      cursor: pointer;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      transition: all 0.2s;
+    }
+
+    .page-btn:hover,
+    .page-btn.active {
+      border-color: var(--accent-yellow);
+      color: var(--accent-yellow);
+      background: rgba(245,230,66,0.08);
+    }
+
+    .page-btn:disabled {
+      opacity: 0.3;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ── -->
+<header class="header">
+  <div class="header-inner">
+    <div class="logo">
+      <span class="logo-icon">✈</span>
+      <div>
+        <div class="logo-text">QEM CARGO TRACKER
+          <span class="logo-sub">FLIGHT LOGISTICS PORTAL v2.0</span>
+        </div>
+      </div>
+    </div>
+    <div class="header-status">
+      <span><span class="status-dot"></span>LIVE</span>
+      <span class="clock" id="clock">--:--:--</span>
+      <span id="header-total">載入中...</span>
+    </div>
+  </div>
+</header>
+
+<!-- ── Ticker ── -->
+<div class="ticker-wrap">
+  <div class="ticker-label">▶ LIVE</div>
+  <div class="ticker-track">
+    <div class="ticker-content" id="ticker-content">載入航班資訊中...</div>
+  </div>
+</div>
+
+<!-- ── Main ── -->
+<main class="main">
+
+  <!-- Search -->
+  <section class="search-section">
+    <div class="section-title">商品查詢 / CARGO SEARCH</div>
+    <div class="search-box-wrap">
+      <span class="search-icon">🔍</span>
+      <input
+        type="text"
+        class="search-input"
+        id="search-input"
+        placeholder="輸入商品名稱進行精準查詢..."
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <button class="search-clear" id="search-clear" title="清除">✕</button>
+    </div>
+
+    <!-- Result card -->
+    <div class="result-card" id="result-card">
+      <div class="result-card-header">
+        <div class="result-product-name" id="result-name">—</div>
+        <div class="result-meta">
+          <div class="result-eta-label">預計到達</div>
+          <div class="result-eta" id="result-eta">—</div>
+        </div>
+      </div>
+
+      <!-- Progress bar -->
+      <div class="progress-wrap">
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill"></div>
+          <div class="plane-icon" id="plane-icon">✈</div>
+        </div>
+        <div style="height:1.2rem;"></div>
+        <div class="progress-nodes" id="progress-nodes">
+          <!-- injected by JS -->
+        </div>
+      </div>
+    </div>
+
+    <!-- No result -->
+    <div class="no-result" id="no-result">
+      ⚠ 查無此商品，請確認名稱後重試
+    </div>
+  </section>
+
+  <div class="divider"></div>
+
+  <!-- Table section -->
+  <section class="table-section">
+    <div class="section-title">貨態總表 / ALL CARGO STATUS</div>
+
+    <!-- Stats -->
+    <div class="stats-bar" id="stats-bar">
+      <div class="stat-chip yellow"><span class="count" id="stat-total">—</span> 總件數</div>
+      <div class="stat-chip yellow"><span class="count" id="stat-flying">—</span> 飛行中</div>
+      <div class="stat-chip cyan"><span class="count" id="stat-processing">—</span> 排隊理貨</div>
+      <div class="stat-chip green"><span class="count" id="stat-ready">—</span> 上架準備中</div>
+    </div>
+
+    <!-- Filter tabs -->
+    <div class="filter-tabs" id="filter-tabs">
+      <button class="filter-tab active" data-filter="all">全部</button>
+      <button class="filter-tab" data-filter="飛行中">✈ 飛行中</button>
+      <button class="filter-tab" data-filter="排隊理貨">⚙ 排隊理貨</button>
+      <button class="filter-tab" data-filter="上架準備中">✅ 上架準備中</button>
+    </div>
+
+    <!-- Table -->
+    <div class="table-wrap" id="table-wrap">
+      <div class="loading-overlay">
+        <div class="loading-plane">✈</div>
+        <div class="loading-text">正在載入航班資料...</div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <span>QEM CARGO TRACKER</span> &nbsp;|&nbsp; 數據來源: Google Sheets &nbsp;|&nbsp; 重新整理頁面即可同步最新資料 &nbsp;|&nbsp; <span id="footer-time">—</span>
+</footer>
+
+<script>
+// ── Config ──
+const SHEET_ID  = '1xFX-yNVR7V-H6KCdcw8-viiJkZL8zQ5uE7P_WKICUZg';
+const GID       = '1389489846';
+const CSV_URL   = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${GID}`;
+
+// ── Progress stages ──
+const STAGES = [
+  { key: 'boarding',   zh: '候機中',   en: 'Boarding'   },
+  { key: 'inflight',   zh: '飛行中',   en: 'In Flight'  },
+  { key: 'arrived',    zh: '抵達',     en: 'Arrived'    },
+  { key: 'processing', zh: '理貨中',   en: 'Processing' },
+  { key: 'ready',      zh: '上架中',   en: 'Ready'      },
+];
+
+// Map sheet status → stage index (0-based, -1 = none)
+function statusToStageIndex(status) {
+  const s = (status || '').trim();
+  if (s === '候機中')    return 0;
+  if (s === '飛行中')    return 1;
+  if (s === '抵達')      return 2;
+  if (s === '排隊理貨')  return 3;  // 排隊理貨 → Processing
+  if (s === '上架準備中') return 4; // 上架準備中 → Ready
+  if (s === '上架中')    return 4;
+  return -1;
+}
+
+// ── State ──
+let allData    = [];
+let filtered   = [];
+let currentFilter = 'all';
+let currentPage   = 1;
+const PAGE_SIZE   = 50;
+
+// ── Clock ──
+function updateClock() {
+  const now = new Date();
+  const pad = n => String(n).padStart(2,'0');
+  document.getElementById('clock').textContent =
+    `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ── Parse CSV ──
+function parseCSV(text) {
+  const lines = text.trim().split('\n');
+  const rows  = [];
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    // Handle quoted fields
+    const cols = [];
+    let cur = '', inQ = false;
+    for (let c = 0; c < line.length; c++) {
+      const ch = line[c];
+      if (ch === '"') { inQ = !inQ; }
+      else if (ch === ',' && !inQ) { cols.push(cur.trim()); cur = ''; }
+      else { cur += ch; }
+    }
+    cols.push(cur.trim());
+    if (cols.length >= 3) {
+      rows.push({ name: cols[0], eta: cols[1], status: cols[2] });
+    }
+  }
+  return rows;
+}
+
+// ── Status tag HTML ──
+function statusTag(status) {
+  const s = (status || '').trim();
+  let cls = 'tag-unknown', label = s || '未知';
+  if (s === '飛行中')    { cls = 'tag-flying';    label = '✈ 飛行中'; }
+  if (s === '排隊理貨')  { cls = 'tag-processing'; label = '⚙ 排隊理貨'; }
+  if (s === '上架準備中') { cls = 'tag-ready';     label = '✅ 上架準備中'; }
+  if (s === '候機中')    { cls = 'tag-boarding';   label = '🕐 候機中'; }
+  if (s === '抵達')      { cls = 'tag-arrived';    label = '🛬 抵達'; }
+  if (s === '上架中')    { cls = 'tag-ready';      label = '✅ 上架中'; }
+  return `<span class="tag ${cls}"><span class="tag-dot"></span>${label}</span>`;
+}
+
+// ── Render table ──
+function renderTable(data, page) {
+  const wrap  = document.getElementById('table-wrap');
+  const start = (page - 1) * PAGE_SIZE;
+  const end   = start + PAGE_SIZE;
+  const slice = data.slice(start, end);
+  const total = data.length;
+  const totalPages = Math.ceil(total / PAGE_SIZE);
+
+  if (total === 0) {
+    wrap.innerHTML = `<div class="loading-overlay"><div class="loading-text">此篩選條件下無資料</div></div>`;
+    return;
+  }
+
+  let rows = '';
+  slice.forEach((item, idx) => {
+    const globalIdx = start + idx + 1;
+    rows += `
+      <tr data-name="${escHtml(item.name)}" onclick="quickSearch('${escHtml(item.name).replace(/'/g,"\\'")}')">
+        <td class="row-num">${globalIdx}</td>
+        <td class="product-name-cell">${escHtml(item.name)}</td>
+        <td class="eta-cell">${escHtml(item.eta)}</td>
+        <td>${statusTag(item.status)}</td>
+      </tr>`;
+  });
+
+  let pageHtml = '';
+  if (totalPages > 1) {
+    const prevDisabled = page <= 1 ? 'disabled' : '';
+    const nextDisabled = page >= totalPages ? 'disabled' : '';
+    let btns = '';
+    const range = pageRange(page, totalPages);
+    range.forEach(p => {
+      if (p === '...') {
+        btns += `<span style="color:var(--text-muted);padding:0 0.3rem;">…</span>`;
+      } else {
+        btns += `<button class="page-btn ${p === page ? 'active' : ''}" onclick="goPage(${p})">${p}</button>`;
+      }
+    });
+    pageHtml = `
+      <div class="pagination">
+        <span>顯示 ${start+1}–${Math.min(end,total)} / 共 ${total} 筆</span>
+        <div class="page-btns">
+          <button class="page-btn" onclick="goPage(${page-1})" ${prevDisabled}>‹ 上頁</button>
+          ${btns}
+          <button class="page-btn" onclick="goPage(${page+1})" ${nextDisabled}>下頁 ›</button>
+        </div>
+      </div>`;
+  } else {
+    pageHtml = `<div class="pagination"><span>共 ${total} 筆</span></div>`;
+  }
+
+  wrap.innerHTML = `
+    <table class="flight-table">
+      <thead>
+        <tr>
+          <th class="row-num">#</th>
+          <th>商品名稱</th>
+          <th>預計到達時間</th>
+          <th>目前狀態</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    ${pageHtml}`;
+}
+
+function pageRange(cur, total) {
+  if (total <= 7) return Array.from({length: total}, (_,i) => i+1);
+  const pages = [1];
+  if (cur > 3) pages.push('...');
+  for (let p = Math.max(2, cur-1); p <= Math.min(total-1, cur+1); p++) pages.push(p);
+  if (cur < total - 2) pages.push('...');
+  pages.push(total);
+  return pages;
+}
+
+function goPage(p) {
+  const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
+  if (p < 1 || p > totalPages) return;
+  currentPage = p;
+  renderTable(filtered, currentPage);
+  document.querySelector('.table-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ── Update stats ──
+function updateStats(data) {
+  const total      = data.length;
+  const flying     = data.filter(d => d.status === '飛行中').length;
+  const processing = data.filter(d => d.status === '排隊理貨').length;
+  const ready      = data.filter(d => d.status === '上架準備中' || d.status === '上架中').length;
+
+  document.getElementById('stat-total').textContent      = total;
+  document.getElementById('stat-flying').textContent     = flying;
+  document.getElementById('stat-processing').textContent = processing;
+  document.getElementById('stat-ready').textContent      = ready;
+  document.getElementById('header-total').textContent    = `${total} ITEMS`;
+}
+
+// ── Ticker ──
+function buildTicker(data) {
+  const sample = data.slice(0, 30);
+  let text = sample.map(d => `${d.name}  [${d.status}]`).join('  ·  ');
+  text = text + '  ·  ' + text; // duplicate for seamless loop
+  document.getElementById('ticker-content').textContent = text;
+}
+
+// ── Progress bar ──
+function renderProgress(item) {
+  const stageIdx = statusToStageIndex(item.status);
+  const nodesEl  = document.getElementById('progress-nodes');
+  const fillEl   = document.getElementById('progress-fill');
+  const planeEl  = document.getElementById('plane-icon');
+
+  // Build nodes
+  nodesEl.innerHTML = STAGES.map((s, i) => {
+    let cls = '';
+    if (i < stageIdx)  cls = 'done';
+    if (i === stageIdx) cls = 'active';
+    return `
+      <div class="progress-node ${cls}">
+        <div class="node-dot"></div>
+        <div class="node-label">${s.zh}<br><span class="node-label-en">${s.en}</span></div>
+      </div>`;
+  }).join('');
+
+  // Fill width: each stage = 25% gap, 5 nodes → 4 gaps
+  const pct = stageIdx < 0 ? 0 : (stageIdx / (STAGES.length - 1)) * 100;
+  fillEl.style.width = pct + '%';
+
+  // Plane position (relative to track, which has margin 10% each side)
+  // plane sits on top of fill end
+  planeEl.style.left = `calc(${pct}% - 12px)`;
+  planeEl.classList.toggle('flying', item.status === '飛行中');
+}
+
+// ── Search ──
+function doSearch(query) {
+  const q = query.trim();
+  const card    = document.getElementById('result-card');
+  const noRes   = document.getElementById('no-result');
+  const nameEl  = document.getElementById('result-name');
+  const etaEl   = document.getElementById('result-eta');
+
+  card.classList.remove('visible');
+  noRes.classList.remove('visible');
+
+  if (!q) return;
+
+  // Exact match first, then partial
+  let found = allData.find(d => d.name === q);
+  if (!found) found = allData.find(d => d.name.toLowerCase().includes(q.toLowerCase()));
+
+  if (found) {
+    nameEl.textContent = found.name;
+    etaEl.textContent  = found.eta;
+    renderProgress(found);
+    card.classList.add('visible');
+  } else {
+    noRes.classList.add('visible');
+  }
+}
+
+function quickSearch(name) {
+  const input = document.getElementById('search-input');
+  input.value = name;
+  document.getElementById('search-clear').classList.add('visible');
+  doSearch(name);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// ── Filter ──
+function applyFilter(f) {
+  currentFilter = f;
+  currentPage   = 1;
+  if (f === 'all') {
+    filtered = [...allData];
+  } else {
+    filtered = allData.filter(d => d.status === f);
+  }
+  renderTable(filtered, currentPage);
+
+  document.querySelectorAll('.filter-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.filter === f);
+  });
+}
+
+// ── Load data ──
+async function loadData() {
+  try {
+    const resp = await fetch(CSV_URL + '&t=' + Date.now());
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const text = await resp.text();
+    allData = parseCSV(text);
+    filtered = [...allData];
+
+    updateStats(allData);
+    buildTicker(allData);
+    renderTable(filtered, currentPage);
+
+    const now = new Date();
+    document.getElementById('footer-time').textContent =
+      `最後更新: ${now.toLocaleDateString('zh-TW')} ${now.toLocaleTimeString('zh-TW')}`;
+
+  } catch (err) {
+    console.error(err);
+    document.getElementById('table-wrap').innerHTML =
+      `<div class="error-box">⚠ 無法載入數據：${err.message}<br>請確認網路連線後重新整理頁面</div>`;
+  }
+}
+
+// ── Escape HTML ──
+function escHtml(str) {
+  return String(str)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;')
+    .replace(/'/g,'&#39;');
+}
+
+// ── Event listeners ──
+document.getElementById('search-input').addEventListener('input', function() {
+  const v = this.value;
+  document.getElementById('search-clear').classList.toggle('visible', v.length > 0);
+  doSearch(v);
+});
+
+document.getElementById('search-clear').addEventListener('click', function() {
+  document.getElementById('search-input').value = '';
+  this.classList.remove('visible');
+  document.getElementById('result-card').classList.remove('visible');
+  document.getElementById('no-result').classList.remove('visible');
+});
+
+document.getElementById('filter-tabs').addEventListener('click', function(e) {
+  const btn = e.target.closest('.filter-tab');
+  if (btn) applyFilter(btn.dataset.filter);
+});
+
+// ── Init ──
+loadData();
+</script>
+</body>
+</html>
